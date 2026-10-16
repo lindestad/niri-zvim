@@ -15,8 +15,8 @@ use crate::{
 };
 
 const NIRI_VERSION: &str = "26.04";
-const ZELLIJ_VERSION: &str = "0.44.3";
-const NVIM_VERSION: &str = "0.12.4";
+const ZELLIJ_MIN_VERSION: &str = "0.44.3";
+const NVIM_MIN_VERSION: &str = "0.12.4";
 const ZELLIJ_PERMISSIONS: &[&str] = &[
     "ReadApplicationState",
     "ChangeApplicationState",
@@ -107,7 +107,7 @@ pub fn doctor_report() -> DoctorReport {
         "zellij version",
         "zellij",
         &["--version"],
-        ZELLIJ_VERSION,
+        ZELLIJ_MIN_VERSION,
         |output| output.split_whitespace().nth(1).map(str::to_owned),
     );
     check_zellij_plugin(&mut checks);
@@ -117,7 +117,7 @@ pub fn doctor_report() -> DoctorReport {
         "neovim version",
         "nvim",
         &["--version"],
-        NVIM_VERSION,
+        NVIM_MIN_VERSION,
         |output| {
             output
                 .lines()
@@ -609,18 +609,30 @@ fn check_version<F>(
     name: &str,
     command: &str,
     arguments: &[&str],
-    expected: &str,
+    minimum: &str,
     parse: F,
 ) where
     F: FnOnce(&str) -> Option<String>,
 {
     check_version_with(checks, name, command, arguments, parse, |found| {
-        if found == expected {
+        if version_at_least(found, minimum) {
             Ok(found.to_owned())
         } else {
-            Err(format!("found {found}, expected {expected}"))
+            Err(format!("found {found}, expected {minimum} or newer"))
         }
     });
+}
+
+/// True when `found` is at least `minimum`. Versions that semver cannot parse,
+/// such as niri's calendar releases, fall back to an exact match.
+fn version_at_least(found: &str, minimum: &str) -> bool {
+    match (
+        semver::Version::parse(found),
+        semver::Version::parse(minimum),
+    ) {
+        (Ok(found), Ok(minimum)) => found >= minimum,
+        _ => found == minimum,
+    }
 }
 
 fn check_version_with<F, V>(
@@ -719,6 +731,22 @@ fn push(checks: &mut Vec<DoctorCheck>, name: &str, level: DoctorLevel, message: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_check_accepts_the_minimum_and_newer_releases() {
+        assert!(version_at_least("0.44.3", "0.44.3"));
+        assert!(version_at_least("0.45.1", "0.44.3"));
+        assert!(version_at_least("0.12.6", "0.12.4"));
+        assert!(version_at_least("1.0.0", "0.44.3"));
+        assert!(!version_at_least("0.44.2", "0.44.3"));
+        assert!(!version_at_least("0.9.0", "0.44.3"));
+    }
+
+    #[test]
+    fn version_check_falls_back_to_exact_match_when_unparsable() {
+        assert!(version_at_least("26.04", "26.04"));
+        assert!(!version_at_least("25.11", "26.04"));
+    }
 
     #[test]
     fn permission_check_is_scoped_to_the_configured_plugin() {

@@ -47,8 +47,8 @@ stack rather than maintaining legacy compatibility.
 | --- | --- |
 | Operating system | Linux in a running niri Wayland session |
 | niri | 26.04 |
-| Zellij | 0.44.3 |
-| Neovim | 0.12.4 |
+| Zellij | 0.44.3 or newer |
+| Neovim | 0.12.4 or newer |
 | Zellij terminal | Ghostty, Alacritty, Kitty, Foot/Footclient, or WezTerm |
 | Service manager | systemd user services for the complete local install |
 | Source build | Rust 1.97.1 or newer with `wasm32-wasip1` |

@@ -10,8 +10,8 @@ be presented as supported.
 | --- | --- |
 | Operating system | Linux in a running niri Wayland session |
 | niri | 26.04, using `niri-ipc` 26.4.0 |
-| Zellij | 0.44.3 |
-| Neovim | 0.12.4 |
+| Zellij | 0.44.3 or newer |
+| Neovim | 0.12.4 or newer |
 | Terminal for direct Neovim | Any terminal that delivers terminal-focus events to Neovim |
 | Terminal for Zellij | Ghostty GTK, Alacritty, Kitty, Foot/Footclient, and WezTerm; one Zellij client per Wayland toplevel |
 | Rust source build | Rust 1.97.1 or newer with `wasm32-wasip1` available through rustup |

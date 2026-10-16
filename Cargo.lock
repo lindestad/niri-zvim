@@ -1378,6 +1378,7 @@ dependencies = [
  "criterion",
  "niri-ipc",
  "niri-zvim-core",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",

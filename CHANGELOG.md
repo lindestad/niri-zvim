@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The doctor now accepts Zellij and Neovim releases newer than the versions it
+  was tested against instead of requiring an exact match.
 - Add a standalone persistent bridge for navigating remote Zellij panes through
   an SSH-forwarded local daemon socket without adding discovery or subprocess
   work to the native keypress path.
