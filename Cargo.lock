@@ -1372,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "niri-zvim"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "criterion",
@@ -1389,7 +1389,7 @@ dependencies = [
 
 [[package]]
 name = "niri-zvim-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "criterion",
  "serde",
@@ -1399,7 +1399,7 @@ dependencies = [
 
 [[package]]
 name = "niri-zvim-zellij"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "niri-zvim-core",
  "serde_json",

@@ -40,8 +40,7 @@ so held and repeated keys remain pipelined.
 
 ## Requirements
 
-Version 0.3 is an enthusiast release that deliberately follows the current
-stack rather than maintaining legacy compatibility.
+Version 0.4 targets the following Linux desktop setup.
 
 | Component | Supported version or environment |
 | --- | --- |

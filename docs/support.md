@@ -2,11 +2,9 @@
 
 ## Release status
 
-Version 0.3 is an enthusiast release of the complete integration on the stack
-below. Other combinations may work, but have not been validated and should not
-be presented as supported.
+These are the supported versions and environments for niri-zvim 0.4.
 
-| Component | 0.3 support |
+| Component | 0.4 support |
 | --- | --- |
 | Operating system | Linux in a running niri Wayland session |
 | niri | 26.04, using `niri-ipc` 26.4.0 |

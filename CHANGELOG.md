@@ -2,18 +2,21 @@
 
 ## Unreleased
 
-- The doctor now accepts Zellij and Neovim releases newer than the versions it
-  was tested against instead of requiring an exact match.
-- Add a standalone persistent bridge for navigating remote Zellij panes through
-  an SSH-forwarded local daemon socket without adding discovery or subprocess
-  work to the native keypress path.
-- Remove adapter-owned graph state when a forwarded or local adapter connection
-  closes, without disturbing a replacement connection.
-- Add a checksum-verifying release bootstrap, an opt-in importer-aware
-  `Mod+H/J/K/L` installer with exact backups, and a confirmation-gated
-  uninstaller that safely restores managed bindings.
-- Rewrite the README around complete installation, Niri keybind variants,
-  navigation modes, verification, and troubleshooting.
+## 0.4.0
+
+- Restore pane navigation on Zellij 0.46. The daemon now matches session IDs
+  to the names in terminal titles and still recognizes older named sockets.
+- Navigate remote Zellij panes over SSH with `niri-zvim-zellij-bridge` and a
+  forwarded daemon socket.
+- Clear stale navigation state when an adapter disconnects, keeping any
+  replacement connection active.
+- Install a verified release bundle with `install.sh`. The optional
+  `--replace-hjkl-binds` flag finds bindings in imported Niri files and backs
+  them up. Run `niri-zvim uninstall` to restore unchanged bindings and remove
+  the installation.
+- Accept newer Zellij and Neovim versions in `niri-zvim doctor`.
+- Expand the README with installation steps, arrow-key bindings, navigation
+  modes, and troubleshooting tips.
 
 ## 0.3.0
 
