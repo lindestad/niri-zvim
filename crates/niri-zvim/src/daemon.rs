@@ -415,8 +415,14 @@ pub async fn run_daemon() -> anyhow::Result<()> {
     );
     let mut zellij = BridgeManager::new(zellij_discovery);
     let mut niri_windows = Vec::new();
+    let mut discovery_retry = interval(Duration::from_millis(250));
+    discovery_retry.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         tokio::select! {
+            // A terminal can publish its title before Zellij writes the session name.
+            _ = discovery_retry.tick(), if zellij.pending_metadata() => {
+                zellij.observe(&niri_windows, &events_tx);
+            }
             update = config_rx.recv() => {
                 let Some(()) = update else {
                     break;

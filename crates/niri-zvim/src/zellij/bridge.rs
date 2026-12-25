@@ -1,6 +1,9 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use anyhow::Context;
@@ -63,6 +66,7 @@ use super::{
 
 pub(super) async fn run_bridge(
     session: &str,
+    metadata: &Path,
     mut windows: watch::Receiver<Vec<u64>>,
     events: mpsc::Sender<DaemonEvent>,
 ) -> anyhow::Result<()> {
@@ -117,7 +121,7 @@ pub(super) async fn run_bridge(
     }
 
     let metadata_watcher = tokio::spawn(watch_session_metadata(
-        session.to_owned(),
+        metadata.to_owned(),
         refresh_tx.clone(),
     ));
     let fallback_refresher = tokio::spawn(fallback_refresh_loop(

@@ -9,7 +9,10 @@ use tracing::warn;
 
 use crate::{config::ZellijDiscovery, daemon::DaemonEvent};
 
-use self::{bridge::run_bridge, metadata::session_socket_exists};
+use self::{
+    bridge::run_bridge,
+    metadata::{SessionSockets, session_info_dir, session_metadata_path, socket_dir},
+};
 
 mod bridge;
 mod forward;
@@ -24,6 +27,7 @@ pub(crate) fn configured_plugin_path() -> std::path::PathBuf {
 
 pub struct BridgeManager {
     discovery: ZellijDiscovery,
+    sockets: SessionSockets,
     sessions: BTreeMap<String, watch::Sender<Vec<u64>>>,
     retiring: BTreeSet<String>,
 }
@@ -32,6 +36,7 @@ impl BridgeManager {
     pub fn new(discovery: ZellijDiscovery) -> Self {
         Self {
             discovery,
+            sockets: SessionSockets::default(),
             sessions: BTreeMap::new(),
             retiring: BTreeSet::new(),
         }
@@ -41,8 +46,15 @@ impl BridgeManager {
         self.discovery = discovery;
     }
 
+    pub fn pending_metadata(&self) -> bool {
+        self.sockets.pending_metadata()
+    }
+
     pub fn observe(&mut self, windows: &[NiriWindow], events: &mpsc::Sender<DaemonEvent>) {
-        let mut discovered = BTreeMap::<String, Vec<u64>>::new();
+        let sockets = socket_dir();
+        let info = session_info_dir();
+        self.sockets.scan(&sockets, &info);
+        let mut discovered = BTreeMap::new();
         for window in windows {
             let Some(app_id) = window.app_id.as_deref() else {
                 continue;
@@ -54,18 +66,13 @@ impl BridgeManager {
                 continue;
             };
             let session = session_from_title(title, &self.discovery.session_title_separator);
-            if !session_socket_exists(session) {
+            let Some(id) = self.sockets.socket_id(session) else {
                 continue;
-            }
-            discovered
+            };
+            let (_, window_ids) = discovered
                 .entry(session.to_owned())
-                .or_default()
-                .push(window.id);
-        }
-
-        for window_ids in discovered.values_mut() {
-            window_ids.sort_unstable();
-            window_ids.dedup();
+                .or_insert_with(|| (id, Vec::new()));
+            window_ids.push(window.id);
         }
 
         let stopped: Vec<_> = self
@@ -80,10 +87,12 @@ impl BridgeManager {
             }
         }
 
-        for (session, window_ids) in discovered {
+        for (session, (id, mut window_ids)) in discovered {
             if self.retiring.contains(&session) {
                 continue;
             }
+            window_ids.sort_unstable();
+            window_ids.dedup();
             if let Some(windows) = self.sessions.get(&session) {
                 windows.send_if_modified(|current| {
                     if *current == window_ids {
@@ -96,16 +105,19 @@ impl BridgeManager {
                 continue;
             }
 
+            let socket = sockets.join(id);
+            let metadata = session_metadata_path(&info, id);
             let (window_updates, windows) = watch::channel(window_ids);
             self.sessions.insert(session.clone(), window_updates);
             let events = events.clone();
             tokio::spawn(async move {
                 loop {
-                    if let Err(error) = run_bridge(&session, windows.clone(), events.clone()).await
+                    if let Err(error) =
+                        run_bridge(&session, &metadata, windows.clone(), events.clone()).await
                     {
                         warn!(%session, %error, "Zellij bridge stopped");
                     }
-                    if windows.has_changed().is_err() || !session_socket_exists(&session) {
+                    if windows.has_changed().is_err() || !socket.exists() {
                         break;
                     }
                     sleep(Duration::from_millis(250)).await;

@@ -1,8 +1,10 @@
 use std::{
-    collections::hash_map::DefaultHasher,
+    collections::{BTreeMap, hash_map::DefaultHasher},
     fs,
     hash::{Hash, Hasher},
-    path::{Component, Path, PathBuf},
+    io::{BufRead, BufReader},
+    os::unix::fs::FileTypeExt,
+    path::{Path, PathBuf},
 };
 
 use tokio::{
@@ -13,10 +15,9 @@ use tokio::{
 use super::bridge::RefreshEvent;
 
 pub(super) async fn watch_session_metadata(
-    session: String,
+    metadata: PathBuf,
     refreshes: mpsc::UnboundedSender<RefreshEvent>,
 ) {
-    let metadata = session_metadata_path(&session);
     let mut last_topology = metadata_topology_stamp(&metadata);
     loop {
         sleep(Duration::from_millis(50)).await;
@@ -32,15 +33,12 @@ pub(super) async fn watch_session_metadata(
     }
 }
 
-fn session_metadata_path(session: &str) -> PathBuf {
+pub(super) fn session_info_dir() -> PathBuf {
     let cache = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
         .unwrap_or_else(|| PathBuf::from("."));
-    cache
-        .join("zellij/contract_version_1/session_info")
-        .join(session)
-        .join("session-metadata.kdl")
+    cache.join("zellij/contract_version_1/session_info")
 }
 
 fn metadata_topology_stamp(path: &Path) -> Option<u64> {
@@ -86,31 +84,124 @@ pub(super) fn plugin_path() -> PathBuf {
     config.join("zellij/plugins/niri-zvim.wasm")
 }
 
-pub(super) fn session_socket_exists(session: &str) -> bool {
-    let mut components = Path::new(session).components();
-    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
-        return false;
-    }
+pub(super) fn socket_dir() -> PathBuf {
     let root = std::env::var_os("ZELLIJ_SOCKET_DIR")
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os("XDG_RUNTIME_DIR").map(|runtime| PathBuf::from(runtime).join("zellij"))
         })
         .unwrap_or_else(|| PathBuf::from("/tmp/zellij"));
-    Path::new(&root)
-        .join("contract_version_1")
-        .join(session)
-        .exists()
+    root.join("contract_version_1")
+}
+
+#[derive(Default)]
+pub(super) struct SessionSockets {
+    // Older releases use the session name itself as the socket filename.
+    names: BTreeMap<String, Option<String>>,
+}
+
+impl SessionSockets {
+    pub(super) fn scan(&mut self, sockets: &Path, info: &Path) {
+        let mut live = BTreeMap::new();
+        if let Ok(entries) = fs::read_dir(sockets) {
+            for entry in entries.flatten() {
+                if !entry.file_type().is_ok_and(|kind| kind.is_socket()) {
+                    continue;
+                }
+                let Ok(id) = entry.file_name().into_string() else {
+                    continue;
+                };
+                // Cache the name while the socket lives. Metadata can briefly be
+                // empty while Zellij rewrites it after a pane change.
+                let name = self
+                    .names
+                    .remove(&id)
+                    .flatten()
+                    .or_else(|| session_name(&session_metadata_path(info, &id)));
+                live.insert(id, name);
+            }
+        }
+        self.names = live;
+    }
+
+    pub(super) fn pending_metadata(&self) -> bool {
+        self.names.values().any(Option::is_none)
+    }
+
+    pub(super) fn socket_id(&self, session: &str) -> Option<&str> {
+        if session.is_empty() || session.contains('/') || matches!(session, "." | "..") {
+            return None;
+        }
+        self.names.iter().find_map(|(id, name)| {
+            (name.as_deref().unwrap_or(id) == session).then_some(id.as_str())
+        })
+    }
+}
+
+fn session_name(metadata: &Path) -> Option<String> {
+    let file = fs::File::open(metadata).ok()?;
+    let header = BufReader::new(file).lines().next()?.ok()?;
+    serde_json::from_str(header.strip_prefix("name ")?).ok()
+}
+
+pub(super) fn session_metadata_path(info: &Path, id: &str) -> PathBuf {
+    info.join(id).join("session-metadata.kdl")
 }
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixListener;
+
     use super::*;
+
+    #[test]
+    fn resolves_live_socket_ids_even_when_metadata_arrives_late() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sockets = tmp.path().join("sockets");
+        let info = tmp.path().join("session_info");
+        let id = "dc799e98cc50";
+        fs::create_dir(&sockets).unwrap();
+        fs::create_dir_all(info.join(id)).unwrap();
+        let socket = sockets.join(id);
+        let _listener = UnixListener::bind(&socket).unwrap();
+        let mut sessions = SessionSockets::default();
+        sessions.scan(&sockets, &info);
+        assert!(sessions.pending_metadata());
+        assert_eq!(sessions.socket_id("dev"), None);
+
+        let metadata = info.join(id).join("session-metadata.kdl");
+        fs::write(&metadata, "name \"dev\"\ntabs {\n    name \"other\"\n}").unwrap();
+        sessions.scan(&sockets, &info);
+        assert!(!sessions.pending_metadata());
+        assert_eq!(sessions.socket_id("dev"), Some(id));
+        assert_eq!(sessions.socket_id("other"), None);
+        assert_eq!(sessions.socket_id(id), None);
+
+        fs::write(&metadata, "").unwrap();
+        sessions.scan(&sockets, &info);
+        assert_eq!(sessions.socket_id("dev"), Some(id));
+        fs::remove_file(socket).unwrap();
+        sessions.scan(&sockets, &info);
+        assert_eq!(sessions.socket_id("dev"), None);
+    }
+
+    #[test]
+    fn accepts_named_sockets_but_ignores_lock_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _listener = UnixListener::bind(tmp.path().join("work")).unwrap();
+        fs::write(tmp.path().join(".work.lock"), "").unwrap();
+        let mut sessions = SessionSockets::default();
+        sessions.scan(tmp.path(), tmp.path());
+        assert_eq!(sessions.socket_id("work"), Some("work"));
+        assert_eq!(sessions.socket_id(".work.lock"), None);
+    }
 
     #[test]
     fn rejects_ghostty_titles_that_are_not_session_names() {
         for title in ["", ".", "..", "/home/user", "project/src"] {
-            assert!(!session_socket_exists(title), "accepted {title:?}");
+            let mut sessions = SessionSockets::default();
+            sessions.names.insert("socket".into(), Some(title.into()));
+            assert_eq!(sessions.socket_id(title), None, "accepted {title:?}");
         }
     }
 

@@ -43,11 +43,15 @@ inference. All of the following must be true:
 - niri reports a window app ID included in `zellij.terminal_app_ids`;
 - niri reports a Wayland window title containing the session name, optionally
   followed by `zellij.session_title_separator` and terminal content;
-- a same-named Zellij session socket exists;
-- every attached terminal client has one matching discovered Niri window;
-- Zellij session metadata is available for the supported fallback refresh
-  path; and
+- the daemon can find the session socket and read Zellij's session metadata;
+- every attached terminal client has one matching discovered Niri window; and
 - the user has approved the plugin's requested Zellij permissions.
+
+Zellij 0.46 uses a session ID for the socket filename and metadata directory.
+The daemon reads the session name from `session-metadata.kdl` to match it to
+the window title. Older versions use the session name as the socket filename.
+If you set `XDG_CACHE_HOME` or `ZELLIJ_SOCKET_DIR`, use the same settings for
+Zellij and the daemon so both can find the session index and sockets.
 
 The default app IDs are `com.mitchellh.ghostty`, `Alacritty`, `kitty`, `foot`,
 `footclient`, and `org.wezfurlong.wezterm`. Zellij's title separator is ` | `.
